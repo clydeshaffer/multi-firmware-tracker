@@ -91,7 +91,7 @@ dist: $(OUT_DIR)/$(ZIP_NAME)
 
 install: bin
 	@mkdir -p $(INSTALL_DIR)/bin
-	install -t $(INSTALL_DIR)/bin $(OUT_DIR)/$(BIN_NAME)
+	install $(OUT_DIR)/$(BIN_NAME) fm_firmware.bin fm_firmware.ini $(INSTALL_DIR)/bin
 ifeq ($(OS), Windows_NT)
 	install -t $(INSTALL_DIR)/bin $(SDL_ROOT)/bin/SDL2.dll
 endif
