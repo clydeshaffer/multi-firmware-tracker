@@ -235,7 +235,7 @@ void DrawSequenceWindow() {
         }
 
         if(ImGui::BeginTable("sequenceView", numChannels+2, ImGuiTableFlags_Borders | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_SizingFixedFit)) {
-            for(int tableRowIdx = 0; tableRowIdx < songLengthInPatterns; ++tableRowIdx) { 
+            for(int tableRowIdx = 0; tableRowIdx < songLengthInPatterns; ++tableRowIdx) {
                 ImGui::PushID(tableRowIdx);
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -375,7 +375,7 @@ void export_song(const char* name) {
 	exportFileOut.close();
 }
 
-void save_firmware_config(const char* name) { 
+void save_firmware_config(const char* name) {
     if(name == nullptr) return;
     std::ofstream fout(name);
     fout << numChannels << std::endl;
@@ -391,7 +391,7 @@ void load_firmware_config(const char* name) {
     fin >> numChannels;
 
     for(int i = 0; i < numChannels; ++i) {
-        channelStates.emplace_back(Channel(mainChannelTemplate));    
+        channelStates.emplace_back(Channel(mainChannelTemplate));
     }
 
     fin >> mainChannelTemplate;
@@ -431,25 +431,19 @@ int main(int argC, char* argV[]) {
 
     mainImguiIO.IniFilename = imguiIniLocation;
 
-
-	main_implot_ctx = ImPlot::CreateContext();
+    main_implot_ctx = ImPlot::CreateContext();
     ImGui::StyleColorsDark();
-	ImGui_ImplSDL2_InitForSDLRenderer(mainWindow, mainRenderer);
-	ImGui_ImplSDLRenderer2_Init(mainRenderer);
+    ImGui_ImplSDL2_InitForSDLRenderer(mainWindow, mainRenderer);
+    ImGui_ImplSDLRenderer2_Init(mainRenderer);
 
     //Main loop flag
     bool quit = false;
     std::atomic<bool> endMusicThread(false);
 
     //Event handler
-    SDL_Event e; 
-
-    
-
+    SDL_Event e;
 
     load_firmware_config(defaultIniLocation);
-
-
 
     soundcard = new AudioCoprocessor();
 
@@ -625,7 +619,7 @@ int main(int argC, char* argV[]) {
 		    for(auto& channel : channelStates) {
     				channel.patterns.clear(mainChannelTemplate.eventParams.size());
 		     }
-                    mainChannelTemplate.instruments.resize(0);		    
+                    mainChannelTemplate.instruments.resize(0);
                     open_song(tinyfd_openFileDialog("Select song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs", 0));
                 }
                 if(ImGui::MenuItem("Save Song")) {
@@ -688,7 +682,7 @@ int main(int argC, char* argV[]) {
         ImGui::InputInt("Octave", &octave, 1, 1);
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
-        
+
         if(ImGui::BeginChild("instruments", ImVec2(128, 128), ImGuiChildFlags_Border)) {
             ImGui::TextUnformatted("Instruments");
             ImGui::SameLine();
@@ -707,7 +701,7 @@ int main(int argC, char* argV[]) {
                     }
                     instrumentRowPopup(instrIdx);
                     ImGui::PopID();
-                    
+
                 }
                 instrIdx++;
             }
@@ -717,7 +711,7 @@ int main(int argC, char* argV[]) {
 
         ImGui::BeginChild("tracks", ImVec2(0, 0), ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY);
         if(ImGui::BeginTable("trackerView", numChannels+1, ImGuiTableFlags_Borders | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_SizingFixedFit)) {
-            for(int tableRowIdx = 0; tableRowIdx < patternLengthInRows; ++tableRowIdx) { 
+            for(int tableRowIdx = 0; tableRowIdx < patternLengthInRows; ++tableRowIdx) {
                 ImGui::PushID(tableRowIdx);
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -754,7 +748,7 @@ int main(int argC, char* argV[]) {
                             for(int i = 0; i < wid; ++i) {
                                 cellLabel[cellLabelOffset++] = '-';
                             }
-                            
+
                         }
                     } else {
                         cellLabelOffset = sprintfNoteName(cellLabel, te[0]);
@@ -772,7 +766,7 @@ int main(int argC, char* argV[]) {
                     if(ImGui::Selectable(cellLabel,  (tableRowIdx == selectedPatRowIdx) && (tableColIdx == selectedPatColIdx), 0)) {
                         selectedPatRowIdx = tableRowIdx;
                         selectedPatColIdx = tableColIdx;
- 
+
                     }
                     ImGui::PopStyleColor();
                     ImGui::PopID();
@@ -794,7 +788,7 @@ int main(int argC, char* argV[]) {
         if(ImGui::InputInt("Channels", &numChannels, 1, 1, 0)) {
             if(numChannels < 1) numChannels = 1;
             if(numChannels >= channelStates.size()) {
-                channelStates.emplace_back(Channel(mainChannelTemplate)); 
+                channelStates.emplace_back(Channel(mainChannelTemplate));
             }
         }
         mainChannelTemplate.renderConfigUI();
