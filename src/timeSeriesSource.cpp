@@ -49,6 +49,9 @@ void ArrayEnvSource::draw_instrument_ui() {
     if(ImGui::Button("-")) {
 		if(envelopeData.size() > 1) {
 				envelopeData.pop_back();
+                bool wasKeyFrame = stepIsKeyFrame.back();
+                stepIsKeyFrame.pop_back();
+                stepIsKeyFrame.back() = wasKeyFrame;
 		}
     }
     ImGui::SameLine();
@@ -85,6 +88,8 @@ void ArrayEnvSource::draw_instrument_ui() {
 		int lastVal = envelopeData.back();
 		envelopeData.emplace_back();
 		envelopeData.back() = lastVal;
+        stepIsKeyFrame.emplace_back();
+        stepIsKeyFrame.back() = false;
     }
     if(wasModified) {
         interpolate();
