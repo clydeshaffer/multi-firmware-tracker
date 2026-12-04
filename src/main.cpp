@@ -11,7 +11,6 @@
 #include <thread>
 #include <algorithm>
 #include <atomic>
-#include <thread>
 #include <chrono>
 #include "whereami/whereami.h"
 
