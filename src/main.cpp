@@ -415,14 +415,15 @@ int main(int argC, char* argV[]) {
     executableLocation = (char*) malloc(exePathLength);
     wai_getExecutablePath(executableLocation, exePathLength, &exeDirectoryLength);
     executableLocation[exeDirectoryLength] = 0;
-    
+
 #define DEFAULT_INI_NAME "fm_firmware.ini"
 #define DEFAULT_FW_NAME "fm_firmware.bin"
 #define IMGUI_INI_NAME "imgui.ini"
 
-    char* defaultIniLocation = (char*) malloc(exeDirectoryLength + sizeof(DEFAULT_INI_NAME));
-    char* defaultFwBinLocation = (char*) malloc(exeDirectoryLength + sizeof(DEFAULT_FW_NAME));
-    char* imguiIniLocation = (char*) malloc(exeDirectoryLength + sizeof(IMGUI_INI_NAME));
+    // NOTE the `+ 1` is for the path separator (/)
+    char* defaultIniLocation = (char*) malloc(exeDirectoryLength + 1 + sizeof(DEFAULT_INI_NAME));
+    char* defaultFwBinLocation = (char*) malloc(exeDirectoryLength + 1 + sizeof(DEFAULT_FW_NAME));
+    char* imguiIniLocation = (char*) malloc(exeDirectoryLength + 1 + sizeof(IMGUI_INI_NAME));
 
     sprintf(defaultIniLocation, "%s/%s", executableLocation, DEFAULT_INI_NAME);
     sprintf(defaultFwBinLocation, "%s/%s", executableLocation, DEFAULT_FW_NAME);
