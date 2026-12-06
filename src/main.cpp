@@ -124,6 +124,28 @@ void silenceAllChannels() {
     }
 }
 
+void incrementCursor() {
+    ++selectedPatRowIdx;
+    if(selectedPatRowIdx >= patternLengthInRows) {
+        ++selectedSeqRowIdx;
+        if(selectedSeqRowIdx >= songLengthInPatterns) {
+            selectedSeqRowIdx = 0;
+        }
+        selectedPatRowIdx = 0;
+    }
+}
+
+void decrementCursor() {
+    if(selectedPatRowIdx == 0) {
+        selectedPatRowIdx = patternLengthInRows;
+        if(selectedSeqRowIdx == 0) {
+            selectedSeqRowIdx = songLengthInPatterns;
+        }
+        --selectedSeqRowIdx;
+    }
+    --selectedPatRowIdx;
+}
+
 void tickPlayback() {
     if(playing) {
         playingStepTimer ++;
@@ -135,14 +157,7 @@ void tickPlayback() {
                     playNote(col, te[0], te[1]);
                 }
             }
-            ++selectedPatRowIdx;
-            if(selectedPatRowIdx >= patternLengthInRows) {
-                ++selectedSeqRowIdx;
-                if(selectedSeqRowIdx >= songLengthInPatterns) {
-                    selectedSeqRowIdx = 0;
-                }
-                selectedPatRowIdx = 0;
-            }
+            incrementCursor();
         }
     }
 }
@@ -466,6 +481,8 @@ int main(int argC, char* argV[]) {
         open_song(argV[1]);
     }
 
+    int shift_mask = 0;
+
     while(!quit) {
         uint64_t lastTicks = ticks;
         ticks = SDL_GetTicks64();
@@ -478,6 +495,17 @@ int main(int argC, char* argV[]) {
             {
                 quit = true;
             }
+
+            if((e.type == SDL_KEYDOWN) || (e.type == SDL_KEYUP)) {
+                int bit = 0;
+                if(e.key.keysym.sym == SDLK_LSHIFT) bit = 1;
+                if(e.key.keysym.sym == SDLK_RSHIFT) bit = 2;
+                shift_mask &= ~bit;
+                if(e.type == SDL_KEYDOWN) {
+                    shift_mask |= bit;
+                }
+            }
+
             if((e.type == SDL_KEYDOWN) && !mainImguiIO.WantTextInput) {
 
                 int noteNum = 255;
@@ -493,18 +521,21 @@ int main(int argC, char* argV[]) {
                             p.resize(mainChannelTemplate.eventParams.size());
                             p[0] = 255;
                             channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
-                            if(!playing) {
-                                ++selectedPatRowIdx;
-                            }
                             break;
                             case SDLK_BACKSPACE:
                             if(selectedPatRowIdx > 0) {
+                                bool didMove = false;
                                 if(!playing) {
-                                    --selectedPatRowIdx;
+                                    if(selectedPatRowIdx >= 0) {
+                                        --selectedPatRowIdx;
+                                        didMove = true;
+                                    }
                                 }
-                                p.resize(mainChannelTemplate.eventParams.size());
-                                p[0] = 255;
-                                channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
+                                if(didMove) {
+                                    p.resize(mainChannelTemplate.eventParams.size());
+                                    p[0] = 255;
+                                    channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
+                                }
                             }
                             break;
                         }
@@ -519,7 +550,7 @@ int main(int argC, char* argV[]) {
                         p[1] = selectedInstrumentIdx;
                         channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
                         if(!playing) {
-                            ++selectedPatRowIdx;
+                            incrementCursor();
                         }
                     }
                     playNote(selectedPatColIdx, noteNum, selectedInstrumentIdx);
@@ -528,16 +559,25 @@ int main(int argC, char* argV[]) {
 
                 switch (e.key.keysym.sym) {
                     case SDLK_DOWN:
-                    ++selectedPatRowIdx;
-                    if(selectedPatRowIdx == patternLengthInRows) {
-                        selectedPatRowIdx = 0;
+                    if(shift_mask != 0) {
+                        ++selectedSeqRowIdx;
+                        if(selectedSeqRowIdx >= songLengthInPatterns) {
+                            selectedSeqRowIdx = 0;
+                        }
+                    } else {
+                        incrementCursor();
                     }
+                    
                     break;
                     case SDLK_UP:
-                    if(selectedPatRowIdx == 0) {
-                        selectedPatRowIdx = patternLengthInRows;
-                    }
-                    --selectedPatRowIdx;
+                    if(shift_mask != 0) {
+                        if(selectedSeqRowIdx == 0) {
+                                selectedSeqRowIdx = songLengthInPatterns;
+                        }
+                        --selectedSeqRowIdx;
+                    } else {
+                        decrementCursor();
+                    }                    
                     break;
                     case SDLK_SPACE:
                     recording = !recording;
@@ -549,7 +589,9 @@ int main(int argC, char* argV[]) {
                     } else {
                         silenceAllChannels();
                     }
-                    selectedPatRowIdx = 0;
+                    if((shift_mask != 0) && playing) {
+                        selectedPatRowIdx = 0;
+                    }
                     break;
                     case SDLK_RIGHT:
                     ++selectedPatColIdx;

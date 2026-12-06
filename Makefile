@@ -29,6 +29,8 @@ OBJS = $(SRCS:%=$(OUT_DIR)/%.o)
 NATIVE_SRCS = src/tinyfd/tinyfiledialogs.c src/whereami/whereami.c
 NATIVE_OBJS = $(NATIVE_SRCS:%=$(OUT_DIR)/%.o)
 
+SAMPLE_MFTS = $(shell $(FIND) example_songs -name "*.mft")
+
 #BIN_NAME specifies the name of our exectuable
 BIN_NAME = mftracker
 ZIP_NAME = MFT_$(OS).zip
@@ -98,13 +100,13 @@ endif
 
 $(OUT_DIR)/$(ZIP_NAME): bin
 	@mkdir -p $(@D)/img
-	cp song.mft $(OUT_DIR)
+	cp -r example_songs $(OUT_DIR)
 	cp fm_firmware.bin $(OUT_DIR)
 	cp fm_firmware.ini $(OUT_DIR)
 ifeq ($(OS), Windows_NT)
 	cp $(SDL_ROOT)/bin/SDL2.dll $(OUT_DIR)
 endif
-	cd $(OUT_DIR); zip -9 -y -r -q $(ZIP_NAME) $(BIN_NAME) SDL2.dll img commit_hash.txt song.mft fm_firmware.bin fm_firmware.ini
+	cd $(OUT_DIR); zip -9 -y -r -q $(ZIP_NAME) $(BIN_NAME) SDL2.dll img commit_hash.txt $(SAMPLE_MFTS) fm_firmware.bin fm_firmware.ini
 
 $(OUT_DIR)/%.cpp.o: %.cpp
 	@mkdir -p $(@D)
