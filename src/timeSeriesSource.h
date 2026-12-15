@@ -15,7 +15,7 @@ enum TimeSeriesSourceType {
 class TimeSeriesSource {
     public:
     virtual int evaluate(int initial, int t) = 0;
-    virtual void draw_instrument_ui() = 0;
+    virtual bool draw_instrument_ui() = 0;
     virtual TimeSeriesSourceType type() = 0;
     virtual void print(std::ostream& os) const {}
     virtual void scan(std::istream& is) {}
@@ -45,7 +45,7 @@ class ArrayEnvSourceSpec : public TimeSeriesSourceSpec {
 class ArrayEnvSource : public TimeSeriesSource {
     public:
         int evaluate(int initial, int t);
-        void draw_instrument_ui();
+        bool draw_instrument_ui();
         ArrayEnvSource(ArrayEnvSourceSpec* spec);
         TimeSeriesSourceType type();
         void print(std::ostream& os) const override;

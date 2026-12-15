@@ -26,6 +26,9 @@ class Instrument {
     std::vector<unique_ptr<TimeSeriesSource>> envelopes;
     std::vector<NamedInstrumentParam> params;
     bool vacant = false;
+    bool selected = false;
+    int importedIndex = -1;
+    bool modified = false;
 
     Instrument() = default;
     Instrument(const Instrument& other);

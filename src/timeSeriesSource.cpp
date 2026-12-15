@@ -44,9 +44,11 @@ void ArrayEnvSource::interpolate() {
     }
 }
 
-void ArrayEnvSource::draw_instrument_ui() {
+bool ArrayEnvSource::draw_instrument_ui() {
+    bool wasModified = false;
     ImGui::TextUnformatted(parent->name.c_str());
     if(ImGui::Button("-")) {
+        wasModified = true;
 		if(envelopeData.size() > 1) {
 				envelopeData.pop_back();
                 bool wasKeyFrame = stepIsKeyFrame.back();
@@ -55,7 +57,6 @@ void ArrayEnvSource::draw_instrument_ui() {
 		}
     }
     ImGui::SameLine();
-    bool wasModified = false;
     for(int i = 0; i < envelopeData.size(); ++i) {
         ImGui::PushID(i);
         if(i > 0) ImGui::SameLine();
@@ -90,10 +91,13 @@ void ArrayEnvSource::draw_instrument_ui() {
 		envelopeData.back() = lastVal;
         stepIsKeyFrame.emplace_back();
         stepIsKeyFrame.back() = false;
+        wasModified = true;
     }
     if(wasModified) {
         interpolate();
     }
+
+    return wasModified;
 }
 
 void ArrayEnvSourceSpec::draw_setup_ui() {

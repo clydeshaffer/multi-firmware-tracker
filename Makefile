@@ -35,6 +35,9 @@ SAMPLE_MFTS = $(shell $(FIND) example_songs -name "*.mft")
 BIN_NAME = mftracker
 ZIP_NAME = MFT_$(OS).zip
 
+WEB_SHELL ?= web/shell.html
+WEB_ASSETS ?= web/static/
+
 EXTRA_INCLUDES = -Isrc/imgui -Isrc/imgui/backends -Isrc/imgui/ext/implot -Isrc/whereami
 
 ifeq ($(NIGHTLY), yes)
@@ -73,6 +76,20 @@ ifeq ($(OS), Windows_NT)
 
 	#LINKER_FLAGS specifies the libraries we're linking against
 	LINKER_FLAGS = -lmingw32 -lSDL2main -lSDL2 -Wl,-Bstatic -mwindows -lm -ldinput8 -ldxguid -ldxerr8 -luser32 -lgdi32 -lwinmm -limm32 -lcomdlg32 -lole32 -loleaut32 -lshell32 -lversion -luuid -static-libgcc -lsetupapi
+else ifeq ($(OS), wasm)
+	CC = emcc
+	CPPC = emcc
+
+	OBJS += $(NATIVE_OBJS)
+	
+	INCLUDE_PATHS = $(EXTRA_INCLUDES)
+
+	COMPILER_FLAGS += -O2 -s USE_SDL=2 -D WASM_BUILD -D EMBED_ROM_FILE='"$(ROMFILE)"'
+	DEFINES += -D DISABLE_ESC
+	BIN_NAME = index.html
+	LINKER_FLAGS += --embed-file fm_firmware.ini --embed-file fm_firmware.bin --shell-file $(WEB_SHELL) -s EXPORTED_FUNCTIONS='["_main"]' -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap"]' -lidbfs.js
+
+	SRCS := $(filter-out %window.cpp, $(SRCS))
 else
 	OBJS += $(NATIVE_OBJS)
 	COMPILER_FLAGS = -g `sdl2-config --cflags` $(EXTRA_INCLUDES) -include src/compat.h
@@ -96,6 +113,12 @@ install: bin
 	install $(OUT_DIR)/$(BIN_NAME) fm_firmware.bin fm_firmware.ini $(INSTALL_DIR)/bin
 ifeq ($(OS), Windows_NT)
 	install -t $(INSTALL_DIR)/bin $(SDL_ROOT)/bin/SDL2.dll
+else ifeq ($(OS), wasm)
+	install -t $(INSTALL_DIR)/bin $(OUT_DIR)/$(BIN_NAME)
+	@mkdir -p $(INSTALL_DIR)/bin/static
+	cp -r $(WEB_ASSETS) $(INSTALL_DIR)/bin/static
+	install -t $(INSTALL_DIR)/bin $(OUT_DIR)/index.js
+	install -t $(INSTALL_DIR)/bin $(OUT_DIR)/index.wasm
 endif
 
 $(OUT_DIR)/$(ZIP_NAME): bin
@@ -118,6 +141,9 @@ $(OUT_DIR)/%.c.o: %.c
 
 $(OUT_DIR)/$(BIN_NAME): $(OBJS)
 	$(CPPC) $(COMPILER_FLAGS) -o $@ $^ $(LIBRARY_PATHS) $(LINKER_FLAGS) -std=c++20
+ifeq ($(OS), wasm)
+	cp -r $(WEB_ASSETS) $(OUT_DIR)/static
+endif
 
 clean:
 	rm -rf $(OUT_DIR)

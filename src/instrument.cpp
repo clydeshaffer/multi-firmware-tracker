@@ -59,17 +59,17 @@ void TemplateInstrument::renderConfigUI() {
 
 void Instrument::renderConfigUI() {
         int i = 0;
-        ImGui::InputText("Name", &name);
+        modified |= ImGui::InputText("Name", &name);
         for(auto& envelope : envelopes) {
             ImGui::PushID(i++);
-            envelope->draw_instrument_ui();    
+            modified |= envelope->draw_instrument_ui();    
             ImGui::PopID();
         }
         for(auto& param : params) {
             ImGui::PushID(i++);
             ImGui::TextUnformatted(param.parent->name.c_str());
             ImGui::SameLine();
-            ImGui::InputInt("Value", &param.value, 1, 1);
+            modified |= ImGui::InputInt("Value", &param.value, 1, 1);
             ImGui::PopID();
         }
 }

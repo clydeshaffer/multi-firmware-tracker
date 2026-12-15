@@ -38,26 +38,32 @@ ImPlotContext* main_implot_ctx;
 
 AudioCoprocessor* soundcard;
 
-ChannelTemplate mainChannelTemplate;
-vector<Channel> channelStates;
+typedef struct song_document_t {
+    ChannelTemplate mainChannelTemplate;
+    std::vector<Channel> channelStates;
+    int playingStepTime;
+    int patternLengthInRows;
+    int numChannels;
+    int songLengthInPatterns;
+} song_document_t;
 
+song_document_t currentDocument;
+
+song_document_t instrumentImportDocument;
+bool importingInstruments = false;
 
 int selectedSeqRowIdx = 0;
 int selectedSeqColIdx = 0;
 int selectedPatRowIdx = 0;
 int selectedPatColIdx = 0;
-int numChannels = 4;
-int songLengthInPatterns = 1;
 
 #define BIN_EXPORT_FMT_VERSION 0
 
 #define DEFAULT_PATTERN_LENGTH 32
 #define DEFAULT_SONG_SPEED 15
-int patternLengthInRows = DEFAULT_PATTERN_LENGTH;
 bool recording = false;
 bool playing = false;
 int playingStepTimer = 0;
-int playingStepTime = DEFAULT_SONG_SPEED;
 
 #define PITCH_TABLE_LENGTH 216
 uint8_t pitch_table[PITCH_TABLE_LENGTH] = {
@@ -98,37 +104,37 @@ void runWriteList(vector<MemWrite> writes) {
 }
 
 void playNote(int channel, int note, int instrument) {
-    if(mainChannelTemplate.instruments.size() <= instrument) return;
-    if(mainChannelTemplate.instruments[instrument].vacant) return;
+    if(currentDocument.mainChannelTemplate.instruments.size() <= instrument) return;
+    if(currentDocument.mainChannelTemplate.instruments[instrument].vacant) return;
     vector<int> params;
     params.emplace_back(note);
     params.emplace_back(0);
-    auto noteHitWrites = channelStates[channel].processNoteHit(channel, params, instrument);
-    auto noteTickWrites = channelStates[channel].processNoteTick(channel);
+    auto noteHitWrites = currentDocument.channelStates[channel].processNoteHit(channel, params, instrument);
+    auto noteTickWrites = currentDocument.channelStates[channel].processNoteTick(channel);
 
     runWriteList(noteHitWrites);
     runWriteList(noteTickWrites);
 }
 
 void tickChannels() {
-    for(int i = 0; i < numChannels; ++i) {
-        auto noteTickWrites = channelStates[i].processNoteTick(i);
+    for(int i = 0; i < currentDocument.numChannels; ++i) {
+        auto noteTickWrites = currentDocument.channelStates[i].processNoteTick(i);
         runWriteList(noteTickWrites);
     }
 }
 
 void silenceAllChannels() {
-    for(int i = 0; i < numChannels; ++i) {
-        auto silenceWrites = channelStates[i].silence(i);
+    for(int i = 0; i < currentDocument.numChannels; ++i) {
+        auto silenceWrites = currentDocument.channelStates[i].silence(i);
         runWriteList(silenceWrites);
     }
 }
 
 void incrementCursor() {
     ++selectedPatRowIdx;
-    if(selectedPatRowIdx >= patternLengthInRows) {
+    if(selectedPatRowIdx >= currentDocument.patternLengthInRows) {
         ++selectedSeqRowIdx;
-        if(selectedSeqRowIdx >= songLengthInPatterns) {
+        if(selectedSeqRowIdx >= currentDocument.songLengthInPatterns) {
             selectedSeqRowIdx = 0;
         }
         selectedPatRowIdx = 0;
@@ -137,9 +143,9 @@ void incrementCursor() {
 
 void decrementCursor() {
     if(selectedPatRowIdx == 0) {
-        selectedPatRowIdx = patternLengthInRows;
+        selectedPatRowIdx = currentDocument.patternLengthInRows;
         if(selectedSeqRowIdx == 0) {
-            selectedSeqRowIdx = songLengthInPatterns;
+            selectedSeqRowIdx = currentDocument.songLengthInPatterns;
         }
         --selectedSeqRowIdx;
     }
@@ -149,10 +155,10 @@ void decrementCursor() {
 void tickPlayback() {
     if(playing) {
         playingStepTimer ++;
-        if(playingStepTimer >= playingStepTime) {
-            playingStepTimer -= playingStepTime;
-            for(int col = 0; col < numChannels; ++col) {
-                vector<int> te = channelStates[col].patterns.getEvent(channelStates[col].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
+        if(playingStepTimer >= currentDocument.playingStepTime) {
+            playingStepTimer -= currentDocument.playingStepTime;
+            for(int col = 0; col < currentDocument.numChannels; ++col) {
+                vector<int> te = currentDocument.channelStates[col].patterns.getEvent(currentDocument.channelStates[col].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
                 if(te[0] != 255) {
                     playNote(col, te[0], te[1]);
                 }
@@ -185,10 +191,10 @@ int sprintfNoteName(char* str, int note) {
 void instrumentRowPopup(int row) {
     if(ImGui::BeginPopupContextItem("instrument_context_menu")) {
         if(ImGui::MenuItem("Remove")) {
-            mainChannelTemplate.instruments[row].vacant = true;
+            currentDocument.mainChannelTemplate.instruments[row].vacant = true;
         }
         if(ImGui::MenuItem("Duplicate")) {
-            mainChannelTemplate.addInstrument(mainChannelTemplate.instruments[row]);
+            currentDocument.mainChannelTemplate.addInstrument(currentDocument.mainChannelTemplate.instruments[row]);
         }
         ImGui::EndPopup();
     }
@@ -197,34 +203,34 @@ void instrumentRowPopup(int row) {
 void sequenceRowPopup(int row) {
     if(ImGui::BeginPopupContextItem("row_context_menu")) {
         if(ImGui::MenuItem("Insert Frame")) {
-            for(auto& channel : channelStates) {
+            for(auto& channel : currentDocument.channelStates) {
                 int num = channel.patterns.paramPatterns[0].size();
                 channel.patterns.addPattern();
                 channel.patterns.patternSequence.insert(channel.patterns.patternSequence.begin() + row + 1, num);
             }
-            ++songLengthInPatterns;
+            ++currentDocument.songLengthInPatterns;
         }
         if(ImGui::MenuItem("Duplicate")) {
-            for(auto& channel : channelStates) {
+            for(auto& channel : currentDocument.channelStates) {
                 int num = channel.patterns.patternSequence[row];
                 channel.patterns.patternSequence.insert(channel.patterns.patternSequence.begin() + row, num);
             }
-            ++songLengthInPatterns;
+            ++currentDocument.songLengthInPatterns;
         }
         if(ImGui::MenuItem("Clone")) {
-            for(auto& channel : channelStates) {
+            for(auto& channel : currentDocument.channelStates) {
                 int num = channel.patterns.paramPatterns[0].size();
                 int srcNum = channel.patterns.patternSequence[row];
                 channel.patterns.addPatternCopy(srcNum);
                 channel.patterns.patternSequence.insert(channel.patterns.patternSequence.begin() + row + 1, num);
             }
-            ++songLengthInPatterns;
+            ++currentDocument.songLengthInPatterns;
         }
         if(ImGui::MenuItem("Delete")) {
-            for(auto& channel : channelStates) {
+            for(auto& channel : currentDocument.channelStates) {
                 channel.patterns.patternSequence.erase(channel.patterns.patternSequence.begin() + row);
             }
-            --songLengthInPatterns;
+            --currentDocument.songLengthInPatterns;
         }
         ImGui::EndPopup();
     }
@@ -237,20 +243,20 @@ void DrawSequenceWindow() {
     ImGui::Begin("sequences");
 
         if(ImGui::Button("-##DecPattern")) {
-            if(channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx]) {
-                --channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx];
+            if(currentDocument.channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx]) {
+                --currentDocument.channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx];
             }
         }
         ImGui::SameLine();
         if(ImGui::Button("+##IncPattern")) {
-            if(channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx] >= (channelStates[selectedSeqColIdx].patterns.paramPatterns[0].size() - 1)) {
-                channelStates[selectedSeqColIdx].patterns.addPattern();
+            if(currentDocument.channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx] >= (currentDocument.channelStates[selectedSeqColIdx].patterns.paramPatterns[0].size() - 1)) {
+                currentDocument.channelStates[selectedSeqColIdx].patterns.addPattern();
             }
-            ++channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx];
+            ++currentDocument.channelStates[selectedSeqColIdx].patterns.patternSequence[selectedSeqRowIdx];
         }
 
-        if(ImGui::BeginTable("sequenceView", numChannels+2, ImGuiTableFlags_Borders | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_SizingFixedFit)) {
-            for(int tableRowIdx = 0; tableRowIdx < songLengthInPatterns; ++tableRowIdx) {
+        if(ImGui::BeginTable("sequenceView", currentDocument.numChannels+2, ImGuiTableFlags_Borders | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_SizingFixedFit)) {
+            for(int tableRowIdx = 0; tableRowIdx < currentDocument.songLengthInPatterns; ++tableRowIdx) {
                 ImGui::PushID(tableRowIdx);
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -280,7 +286,7 @@ void DrawSequenceWindow() {
                     ImU32 bg_color = ImGui::GetColorU32(ImVec4(0.3f, 0.3f, 0.7f, 1.0f));
                     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, bg_color);
                 }
-                for(int tableColIdx = 0; tableColIdx < numChannels; ++tableColIdx) {
+                for(int tableColIdx = 0; tableColIdx < currentDocument.numChannels; ++tableColIdx) {
                     ImGui::PushID(tableColIdx);
                     ImGui::TableSetColumnIndex(tableColIdx+1);
                     //ImGui::TextUnformatted("00");
@@ -289,7 +295,7 @@ void DrawSequenceWindow() {
                         ImU32 bg_color = ImGui::GetColorU32(ImVec4(0.3f, 0.7f, 0.3f, 1.0f));
                         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, bg_color);
                     }
-                    sprintf(cellLabel, "%02x", channelStates[tableColIdx].patterns.patternSequence[tableRowIdx]);
+                    sprintf(cellLabel, "%02x", currentDocument.channelStates[tableColIdx].patterns.patternSequence[tableRowIdx]);
                     if(ImGui::Selectable(cellLabel, (tableRowIdx == selectedSeqRowIdx) && (tableColIdx == selectedSeqColIdx))) {
                         selectedSeqRowIdx = tableRowIdx;
                         selectedSeqColIdx = tableColIdx;
@@ -308,7 +314,7 @@ void DrawSequenceWindow() {
 
 
         if(do_move) {
-            for(auto& channel : channelStates) {
+            for(auto& channel : currentDocument.channelStates) {
                 auto row_to_move = channel.patterns.patternSequence[move_from];
                 channel.patterns.patternSequence.erase(channel.patterns.patternSequence.begin() + move_from);
                 channel.patterns.patternSequence.insert(channel.patterns.patternSequence.begin() + move_to, row_to_move);
@@ -316,10 +322,51 @@ void DrawSequenceWindow() {
         }
 }
 
-void open_song(const char* name) {
+void DrawInstrumentImportSelector() {
+    if(ImGui::Begin("Instrument Importer")) {
+        ImGui::Text("Select instruments to import:");
+        int selectedCount = 0;
+        if(ImGui::BeginChild("importInstruments", ImVec2(0, -32), ImGuiChildFlags_Border)) {
+            int id = 0;
+            
+            for(auto& ins : instrumentImportDocument.mainChannelTemplate.instruments) {
+                if(!ins.vacant) {
+                    ImGui::PushID(id);
+                    ImGui::Checkbox("##selected", &ins.selected);
+                    ImGui::SameLine();
+                    ImGui::Text("%d - %s", id, ins.name.c_str());
+                    ++id;
+                    if(ins.selected) {
+                        ++selectedCount;
+                    }
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndChild();
+        }
+        ImGui::BeginDisabled(selectedCount == 0);
+        if(ImGui::Button("Import selected")) {
+            for(auto& ins : instrumentImportDocument.mainChannelTemplate.instruments) {
+                if(ins.selected) {
+                    ins.selected = false;
+                    currentDocument.mainChannelTemplate.addInstrument(ins);
+                }
+            }
+            importingInstruments = false;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if(ImGui::Button("Cancel")) {
+            importingInstruments = false;
+        }
+        ImGui::End();
+    }
+}
+
+void open_song(const char* name, song_document_t* songDoc) {
     if(name == nullptr) return;
     std::ifstream songFileIn(name);
-    songFileIn >> mainChannelTemplate;
+    songFileIn >> songDoc->mainChannelTemplate;
 
     std::string sectionName;
     while(!songFileIn.eof()) {
@@ -328,14 +375,15 @@ void open_song(const char* name) {
             break;
         }
         if(sectionName == "patterns") {
-            for(auto& channel : channelStates) {
+            for(auto& channel : songDoc->channelStates) {
                 songFileIn >> channel.patterns;
             }
-            songLengthInPatterns = channelStates[0].patterns.patternSequence.size();
+            //this is gonna be jank as hell i know it
+            songDoc->songLengthInPatterns = songDoc->channelStates[0].patterns.patternSequence.size();
         } else if(sectionName == "speed") {
-            songFileIn >> playingStepTime;
+            songFileIn >> songDoc->playingStepTime;
         } else if(sectionName == "patternLength") {
-            songFileIn >> patternLengthInRows;
+            songFileIn >> songDoc->patternLengthInRows;
         }
     }
     songFileIn.close();
@@ -344,14 +392,14 @@ void open_song(const char* name) {
 void save_song(const char* name) {
     if(name == nullptr) return;
     std::ofstream songFileOut(name);
-    mainChannelTemplate.exportInstruments(songFileOut);
+    currentDocument.mainChannelTemplate.exportInstruments(songFileOut);
     songFileOut << "endStruct" << std::endl;
     songFileOut << "patterns" << std::endl;
-    for(auto& channel : channelStates) {
+    for(auto& channel : currentDocument.channelStates) {
         songFileOut << channel.patterns;
     }
-    songFileOut << "speed " << playingStepTime << std::endl;
-    songFileOut << "patternLength " << patternLengthInRows << std::endl;
+    songFileOut << "speed " << currentDocument.playingStepTime << std::endl;
+    songFileOut << "patternLength " << currentDocument.patternLengthInRows << std::endl;
     songFileOut.close();
 }
 
@@ -359,23 +407,23 @@ void export_song(const char* name) {
 	if(name == nullptr) return;
 	std::ofstream exportFileOut(name, std::ios::binary);
     exportFileOut.put(BIN_EXPORT_FMT_VERSION);
-	exportFileOut.put((char) playingStepTime);
-	exportFileOut.put((char) patternLengthInRows);
+	exportFileOut.put((char) currentDocument.playingStepTime);
+	exportFileOut.put((char) currentDocument.patternLengthInRows);
     exportFileOut.put(0); //reserved
     exportFileOut.put(0); //reserved
     exportFileOut.put(0); //reserved
     exportFileOut.put(0); //reserved
     std::streampos channelPointerTablePos = exportFileOut.tellp();
     std::vector<std::streampos> blockPositions;
-    for(auto& channel : channelStates) {
+    for(auto& channel : currentDocument.channelStates) {
 		exportFileOut.put(0); exportFileOut.put(0);
 	}
 
-	mainChannelTemplate.writeBinary(exportFileOut);
+	currentDocument.mainChannelTemplate.writeBinary(exportFileOut);
 
-	for(auto& channel : channelStates) {
+	for(auto& channel : currentDocument.channelStates) {
         blockPositions.emplace_back(exportFileOut.tellp());
-		channel.patterns.writeBinary(exportFileOut, patternLengthInRows);
+		channel.patterns.writeBinary(exportFileOut, currentDocument.patternLengthInRows);
 	}
 
     std::streampos currentEnd = exportFileOut.tellp();
@@ -393,8 +441,8 @@ void export_song(const char* name) {
 void save_firmware_config(const char* name) {
     if(name == nullptr) return;
     std::ofstream fout(name);
-    fout << numChannels << std::endl;
-    fout << mainChannelTemplate;
+    fout << currentDocument.numChannels << std::endl;
+    fout << currentDocument.mainChannelTemplate;
     fout << std::endl;
     fout.close();
 }
@@ -403,13 +451,21 @@ void load_firmware_config(const char* name) {
     if(name == nullptr) return;
     std::ifstream fin(name);
 
-    fin >> numChannels;
-
-    for(int i = 0; i < numChannels; ++i) {
-        channelStates.emplace_back(Channel(mainChannelTemplate));
+    fin >> currentDocument.numChannels;
+    for(int i = 0; i < currentDocument.numChannels; ++i) {
+        currentDocument.channelStates.emplace_back(Channel(currentDocument.mainChannelTemplate));
     }
+    fin >> currentDocument.mainChannelTemplate;
 
-    fin >> mainChannelTemplate;
+    fin.clear();
+    fin.seekg(0, std::ios::beg);
+
+    fin >> instrumentImportDocument.numChannels;
+    for(int i = 0; i < instrumentImportDocument.numChannels; ++i) {
+        instrumentImportDocument.channelStates.emplace_back(Channel(instrumentImportDocument.mainChannelTemplate));
+    }
+    fin >> instrumentImportDocument.mainChannelTemplate;
+
     fin.close();
 }
 
@@ -469,6 +525,11 @@ int main(int argC, char* argV[]) {
     free(defaultIniLocation);
     free(defaultFwBinLocation);
 
+    currentDocument.patternLengthInRows = DEFAULT_PATTERN_LENGTH;
+    currentDocument.playingStepTime = DEFAULT_SONG_SPEED;
+    currentDocument.numChannels = 4;
+    currentDocument.songLengthInPatterns = 1;
+
     AudioCoprocessor::singleton_acp_state->isEmulationPaused = false;
     soundcard->register_write(ACP_RESET, 1);
     soundcard->register_write(ACP_RATE, 0xFF);
@@ -478,7 +539,7 @@ int main(int argC, char* argV[]) {
     std::thread musicPlaybackThread(musicPlaybackWorkerLoop, std::ref(endMusicThread));
 
     if(argC > 1) {
-        open_song(argV[1]);
+        open_song(argV[1], &currentDocument);
     }
 
     int shift_mask = 0;
@@ -518,9 +579,9 @@ int main(int argC, char* argV[]) {
                     if(recording) {
                         switch(e.key.keysym.sym) {
                             case SDLK_DELETE:
-                            p.resize(mainChannelTemplate.eventParams.size());
+                            p.resize(currentDocument.mainChannelTemplate.eventParams.size());
                             p[0] = 255;
-                            channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
+                            currentDocument.channelStates[selectedPatColIdx].patterns.writeEvent(p, currentDocument.channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
                             break;
                             case SDLK_BACKSPACE:
                             if(selectedPatRowIdx > 0) {
@@ -532,9 +593,9 @@ int main(int argC, char* argV[]) {
                                     }
                                 }
                                 if(didMove) {
-                                    p.resize(mainChannelTemplate.eventParams.size());
+                                    p.resize(currentDocument.mainChannelTemplate.eventParams.size());
                                     p[0] = 255;
-                                    channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
+                                    currentDocument.channelStates[selectedPatColIdx].patterns.writeEvent(p, currentDocument.channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
                                 }
                             }
                             break;
@@ -545,10 +606,10 @@ int main(int argC, char* argV[]) {
                     noteNum += (octave+1)*12;
                     if(recording) {
                         vector<int> p;
-                        p.resize(mainChannelTemplate.eventParams.size());
+                        p.resize(currentDocument.mainChannelTemplate.eventParams.size());
                         p[0] = noteNum;
                         p[1] = selectedInstrumentIdx;
-                        channelStates[selectedPatColIdx].patterns.writeEvent(p, channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
+                        currentDocument.channelStates[selectedPatColIdx].patterns.writeEvent(p, currentDocument.channelStates[selectedPatColIdx].patterns.patternSequence[selectedSeqRowIdx], selectedPatRowIdx);
                         if(!playing) {
                             incrementCursor();
                         }
@@ -561,7 +622,7 @@ int main(int argC, char* argV[]) {
                     case SDLK_DOWN:
                     if(shift_mask != 0) {
                         ++selectedSeqRowIdx;
-                        if(selectedSeqRowIdx >= songLengthInPatterns) {
+                        if(selectedSeqRowIdx >= currentDocument.songLengthInPatterns) {
                             selectedSeqRowIdx = 0;
                         }
                     } else {
@@ -572,7 +633,7 @@ int main(int argC, char* argV[]) {
                     case SDLK_UP:
                     if(shift_mask != 0) {
                         if(selectedSeqRowIdx == 0) {
-                                selectedSeqRowIdx = songLengthInPatterns;
+                                selectedSeqRowIdx = currentDocument.songLengthInPatterns;
                         }
                         --selectedSeqRowIdx;
                     } else {
@@ -595,13 +656,13 @@ int main(int argC, char* argV[]) {
                     break;
                     case SDLK_RIGHT:
                     ++selectedPatColIdx;
-                    if(selectedPatColIdx == numChannels) {
+                    if(selectedPatColIdx == currentDocument.numChannels) {
                         selectedPatColIdx = 0;
                     }
                     break;
                     case SDLK_LEFT:
                      if(selectedPatColIdx == 0) {
-                        selectedPatColIdx = numChannels;
+                        selectedPatColIdx = currentDocument.numChannels;
                     }
                     --selectedPatColIdx;
                     break;
@@ -614,8 +675,8 @@ int main(int argC, char* argV[]) {
                         --octave;
                     break;
                 }
-                if(selectedPatRowIdx < 0) selectedPatRowIdx = patternLengthInRows - 1;
-                else if(selectedPatRowIdx == patternLengthInRows) selectedPatRowIdx = 0;
+                if(selectedPatRowIdx < 0) selectedPatRowIdx = currentDocument.patternLengthInRows - 1;
+                else if(selectedPatRowIdx == currentDocument.patternLengthInRows) selectedPatRowIdx = 0;
             }
             ImGui_ImplSDL2_ProcessEvent(&e);
         }
@@ -642,33 +703,50 @@ int main(int argC, char* argV[]) {
         if(ImGui::BeginMenuBar()) {
             if(ImGui::BeginMenu("File")) {
                 if(ImGui::MenuItem("New Song")) {
-			selectedSeqRowIdx = 0;
-			selectedSeqColIdx = 0;
-			selectedPatRowIdx = 0;
-			selectedPatColIdx = 0;
-			for(auto& channel : channelStates) {
-				channel.patterns.clear(mainChannelTemplate.eventParams.size());
-			}
-			mainChannelTemplate.instruments.resize(0);
-			songLengthInPatterns = 1;
-			patternLengthInRows = DEFAULT_PATTERN_LENGTH;
+                    selectedSeqRowIdx = 0;
+                    selectedSeqColIdx = 0;
+                    selectedPatRowIdx = 0;
+                    selectedPatColIdx = 0;
+                    for(auto& channel : currentDocument.channelStates) {
+                        channel.patterns.clear(currentDocument.mainChannelTemplate.eventParams.size());
+                    }
+                    currentDocument.mainChannelTemplate.instruments.resize(0);
+                    currentDocument.songLengthInPatterns = 1;
+                    currentDocument.patternLengthInRows = DEFAULT_PATTERN_LENGTH;
+                    currentDocument.playingStepTime = DEFAULT_SONG_SPEED;
                 }
                 if(ImGui::MenuItem("Open Song")) {
-		    selectedSeqRowIdx = 0;
-		    selectedSeqColIdx = 0;
-		    selectedPatRowIdx = 0;
-		    selectedPatColIdx = 0;
-		    for(auto& channel : channelStates) {
-    				channel.patterns.clear(mainChannelTemplate.eventParams.size());
-		     }
-                    mainChannelTemplate.instruments.resize(0);
-                    open_song(tinyfd_openFileDialog("Select song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs", 0));
+                    char* songFileToOpen = tinyfd_openFileDialog("Select song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs", 0);
+                    if(songFileToOpen != NULL) {
+                        selectedSeqRowIdx = 0;
+                        selectedSeqColIdx = 0;
+                        selectedPatRowIdx = 0;
+                        selectedPatColIdx = 0;
+                        for(auto& channel : currentDocument.channelStates) {
+                                channel.patterns.clear(currentDocument.mainChannelTemplate.eventParams.size());
+                        }
+                        currentDocument.mainChannelTemplate.instruments.resize(0);
+                        open_song(songFileToOpen, &currentDocument);
+                    }
                 }
                 if(ImGui::MenuItem("Save Song")) {
                     save_song(tinyfd_saveFileDialog("Save song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs"));
                 }
                 if(ImGui::MenuItem("Export Song")) {
                     export_song(tinyfd_saveFileDialog("Export song binary", "", 1, exportFilterPatterns, "Binary file"));
+                }
+                if(ImGui::MenuItem("Import Instruments")) {
+                    char* songFileToOpen = tinyfd_openFileDialog("Select song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs", 0);
+                    if(songFileToOpen != NULL) {
+
+                        for(auto& channel : instrumentImportDocument.channelStates) {
+                                channel.patterns.clear(instrumentImportDocument.mainChannelTemplate.eventParams.size());
+                        }
+                        instrumentImportDocument.mainChannelTemplate.instruments.resize(0);
+
+                        open_song(songFileToOpen, &instrumentImportDocument);
+                        importingInstruments = true;
+                    }
                 }
                 if(ImGui::MenuItem("Exit")) {
                     quit = true;
@@ -682,7 +760,7 @@ int main(int argC, char* argV[]) {
                 if(ImGui::MenuItem("Load Firmware Config")) {
                     save_firmware_config(tinyfd_saveFileDialog("Save config file", "", 1, configFilterPatterns, "MultiFirmwareTracker configs"));
                 }
-                if(ImGui::MenuItem("Load Audio Firmware (TODO)")) {
+                if(ImGui::MenuItem("Load Audio Firmware (TODO)")) { 
 
                 }
                 ImGui::EndMenu();
@@ -715,10 +793,10 @@ int main(int argC, char* argV[]) {
         ImGui::PopStyleColor();
 
 
-        ImGui::InputInt("Step Delay", &playingStepTime, 1, 10);
-        if(ImGui::InputInt("Rows", &patternLengthInRows, 1, 1)) {
-            if(patternLengthInRows < 1) patternLengthInRows = 1;
-            if(patternLengthInRows >= 256) patternLengthInRows = 256;
+        ImGui::InputInt("Step Delay", &currentDocument.playingStepTime, 1, 10);
+        if(ImGui::InputInt("Rows", &currentDocument.patternLengthInRows, 1, 1)) {
+            if(currentDocument.patternLengthInRows < 1) currentDocument.patternLengthInRows = 1;
+            if(currentDocument.patternLengthInRows >= 256) currentDocument.patternLengthInRows = 256;
         }
 
         ImGui::InputInt("Octave", &octave, 1, 1);
@@ -729,10 +807,10 @@ int main(int argC, char* argV[]) {
             ImGui::TextUnformatted("Instruments");
             ImGui::SameLine();
             if(ImGui::Button("+##AddInstrument")) {
-                mainChannelTemplate.addInstrument(mainChannelTemplate.templateInstrument.create());
+                currentDocument.mainChannelTemplate.addInstrument(currentDocument.mainChannelTemplate.templateInstrument.create());
             }
             int instrIdx = 0;
-            for(auto& instrument : mainChannelTemplate.instruments) {
+            for(auto& instrument : currentDocument.mainChannelTemplate.instruments) {
                 if(!instrument.vacant) {
                     ImGui::PushID(instrIdx);
                     char name[128];
@@ -752,15 +830,15 @@ int main(int argC, char* argV[]) {
 
 
         ImGui::BeginChild("tracks", ImVec2(0, 0), ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY);
-        if(ImGui::BeginTable("trackerView", numChannels+1, ImGuiTableFlags_Borders | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_SizingFixedFit)) {
-            for(int tableRowIdx = 0; tableRowIdx < patternLengthInRows; ++tableRowIdx) {
+        if(ImGui::BeginTable("trackerView", currentDocument.numChannels+1, ImGuiTableFlags_Borders | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_SizingFixedFit)) {
+            for(int tableRowIdx = 0; tableRowIdx < currentDocument.patternLengthInRows; ++tableRowIdx) {
                 ImGui::PushID(tableRowIdx);
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 char label[16] = {};
                 char cellLabel[64] = {};
                 char patfmt[8] = {};
-                int paramCnt = mainChannelTemplate.eventParams.size();
+                int paramCnt = currentDocument.mainChannelTemplate.eventParams.size();
                 size_t cellLabelOffset = 0;
                 sprintf(label, "%02x", tableRowIdx);
                 if(ImGui::Selectable(label, tableRowIdx == selectedPatRowIdx, 0)) {
@@ -773,19 +851,19 @@ int main(int argC, char* argV[]) {
                 } else if(!(tableRowIdx & 0x7)) {
                     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImVec4(0.2f, 0.2f, 0.2f, 1.0f)));
                 }
-                for(int tableColIdx = 0; tableColIdx < numChannels; ++tableColIdx) {
+                for(int tableColIdx = 0; tableColIdx < currentDocument.numChannels; ++tableColIdx) {
                     cellLabelOffset = 0;
                     ImGui::PushID(tableColIdx);
                     ImGui::TableSetColumnIndex(tableColIdx+1);
                     //ImGui::TextUnformatted("--- -- - ---");
-                    vector<int> te = channelStates[tableColIdx].patterns.getEvent(channelStates[tableColIdx].patterns.patternSequence[selectedSeqRowIdx], tableRowIdx);
+                    vector<int> te = currentDocument.channelStates[tableColIdx].patterns.getEvent(currentDocument.channelStates[tableColIdx].patterns.patternSequence[selectedSeqRowIdx], tableRowIdx);
                     if(te[0] == 255) {
-                        int wid = mainChannelTemplate.eventParams[0].displayWidth;
+                        int wid = currentDocument.mainChannelTemplate.eventParams[0].displayWidth;
                         for(int i = 0; i < wid; ++i) {
                             cellLabel[cellLabelOffset++] = '-';
                         }
-                        for(int paramIdx = 1; paramIdx < mainChannelTemplate.eventParams.size(); ++paramIdx) {
-                            int wid = mainChannelTemplate.eventParams[paramIdx].displayWidth;
+                        for(int paramIdx = 1; paramIdx < currentDocument.mainChannelTemplate.eventParams.size(); ++paramIdx) {
+                            int wid = currentDocument.mainChannelTemplate.eventParams[paramIdx].displayWidth;
                             cellLabel[cellLabelOffset++] = ' ';
                             for(int i = 0; i < wid; ++i) {
                                 cellLabel[cellLabelOffset++] = '-';
@@ -795,12 +873,12 @@ int main(int argC, char* argV[]) {
                     } else {
                         cellLabelOffset = sprintfNoteName(cellLabel, te[0]);
                         for(int paramIdx = 1; paramIdx < paramCnt; ++paramIdx) {
-                            sprintf(patfmt, " %%0%dx", mainChannelTemplate.eventParams[paramIdx].displayWidth);
+                            sprintf(patfmt, " %%0%dx", currentDocument.mainChannelTemplate.eventParams[paramIdx].displayWidth);
                             cellLabelOffset += sprintf(&cellLabel[cellLabelOffset], patfmt, te[paramIdx]);
                         }
                     }
 		    cellLabel[cellLabelOffset] = 0;
-                    if((te[0] != 255) && !mainChannelTemplate.instrumentExists(te[1])) {
+                    if((te[0] != 255) && !currentDocument.mainChannelTemplate.instrumentExists(te[1])) {
                         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
                     } else {
                         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
@@ -827,24 +905,28 @@ int main(int argC, char* argV[]) {
         ImGui::SetNextWindowPos(ImVec2(512, 32), ImGuiCond_FirstUseEver);
         ImGui::Begin("firmware config", NULL, ImGuiWindowFlags_AlwaysAutoResize);
         ImGui::TextUnformatted("configure firmware properties here");
-        if(ImGui::InputInt("Channels", &numChannels, 1, 1, 0)) {
-            if(numChannels < 1) numChannels = 1;
-            if(numChannels >= channelStates.size()) {
-                channelStates.emplace_back(Channel(mainChannelTemplate));
+        if(ImGui::InputInt("Channels", &currentDocument.numChannels, 1, 1, 0)) {
+            if(currentDocument.numChannels < 1) currentDocument.numChannels = 1;
+            if(currentDocument.numChannels >= currentDocument.channelStates.size()) {
+                currentDocument.channelStates.emplace_back(Channel(currentDocument.mainChannelTemplate));
             }
         }
-        mainChannelTemplate.renderConfigUI();
+        currentDocument.mainChannelTemplate.renderConfigUI();
         ImGui::End();
 
         ImGui::SetNextWindowCollapsed(false, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowPos(ImVec2(512, 64), ImGuiCond_FirstUseEver);
         ImGui::Begin("instrument config", NULL, ImGuiWindowFlags_AlwaysAutoResize);
-        if((selectedInstrumentIdx >= 0) && (selectedInstrumentIdx < mainChannelTemplate.instruments.size())) {
-            mainChannelTemplate.instruments[selectedInstrumentIdx].renderConfigUI();
+        if((selectedInstrumentIdx >= 0) && (selectedInstrumentIdx < currentDocument.mainChannelTemplate.instruments.size())) {
+            currentDocument.mainChannelTemplate.instruments[selectedInstrumentIdx].renderConfigUI();
         }
         ImGui::End();
 
         DrawSequenceWindow();
+
+        if(importingInstruments) {
+            DrawInstrumentImportSelector();
+        }
 
         ImGui::Render();
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData());
