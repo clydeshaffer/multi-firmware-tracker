@@ -9,13 +9,11 @@ unique_ptr<TimeSeriesSource> ArrayEnvSourceSpec::create() {
 ArrayEnvSource::ArrayEnvSource(ArrayEnvSourceSpec* spec) : parent(spec) {
     envelopeData.resize(16);
     stepIsKeyFrame.resize(16);
-    for(int i = 0; i < 16; i++) {
-        envelopeData[i] = 16 - i;
-        stepIsKeyFrame[i] = false;
-    }
+    envelopeData[0] = 128;
     envelopeData[15] = 0;
     stepIsKeyFrame[0] = true;
     stepIsKeyFrame[15] = true;
+    interpolate();
 }
 
 int ArrayEnvSource::evaluate(int initial, int t) {

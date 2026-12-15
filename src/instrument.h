@@ -51,6 +51,7 @@ class TemplateInstrument {
     std::vector<NamedInstrumentParamTemplate> params;
     void renderConfigUI();
     Instrument create();
+    void clearConfig();
 
     friend ostream& operator<<(ostream& os, const TemplateInstrument& ti);
     friend istream& operator>>(istream& is, TemplateInstrument& ti);

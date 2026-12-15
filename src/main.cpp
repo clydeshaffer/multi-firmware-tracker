@@ -60,7 +60,7 @@ int selectedPatColIdx = 0;
 #define BIN_EXPORT_FMT_VERSION 0
 
 #define DEFAULT_PATTERN_LENGTH 32
-#define DEFAULT_SONG_SPEED 15
+#define DEFAULT_SONG_SPEED 8
 bool recording = false;
 bool playing = false;
 int playingStepTimer = 0;
@@ -378,12 +378,15 @@ void open_song(const char* name, song_document_t* songDoc) {
             for(auto& channel : songDoc->channelStates) {
                 songFileIn >> channel.patterns;
             }
-            //this is gonna be jank as hell i know it
             songDoc->songLengthInPatterns = songDoc->channelStates[0].patterns.patternSequence.size();
         } else if(sectionName == "speed") {
             songFileIn >> songDoc->playingStepTime;
+            printf("speed %d\n", songDoc->playingStepTime);
         } else if(sectionName == "patternLength") {
             songFileIn >> songDoc->patternLengthInRows;
+        }
+        if(songFileIn.fail()) {
+            printf("FAIL?! %s\n", sectionName.c_str());
         }
     }
     songFileIn.close();
@@ -451,7 +454,10 @@ void load_firmware_config(const char* name) {
     if(name == nullptr) return;
     std::ifstream fin(name);
 
+    currentDocument.mainChannelTemplate.clearConfig();
+
     fin >> currentDocument.numChannels;
+    currentDocument.channelStates.clear();
     for(int i = 0; i < currentDocument.numChannels; ++i) {
         currentDocument.channelStates.emplace_back(Channel(currentDocument.mainChannelTemplate));
     }
@@ -460,7 +466,10 @@ void load_firmware_config(const char* name) {
     fin.clear();
     fin.seekg(0, std::ios::beg);
 
+    instrumentImportDocument.mainChannelTemplate.clearConfig();
+
     fin >> instrumentImportDocument.numChannels;
+    instrumentImportDocument.channelStates.clear();
     for(int i = 0; i < instrumentImportDocument.numChannels; ++i) {
         instrumentImportDocument.channelStates.emplace_back(Channel(instrumentImportDocument.mainChannelTemplate));
     }
@@ -474,7 +483,7 @@ int main(int argC, char* argV[]) {
     SDL_Init(SDL_INIT_VIDEO);
 	atexit(SDL_Quit);
 
-    mainWindow = SDL_CreateWindow(WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1024, 768, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+    mainWindow = SDL_CreateWindow(WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1064, 800, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
 	mainRenderer = SDL_CreateRenderer(mainWindow, -1, SDL_RENDERER_ACCELERATED);
     main_imgui_ctx = ImGui::CreateContext();
 
@@ -522,8 +531,6 @@ int main(int argC, char* argV[]) {
     firmware_bin.read(reinterpret_cast<char*>(soundcard->singleton_acp_state->ram), AUDIO_RAM_SIZE);
     firmware_bin.close();
 
-    free(defaultIniLocation);
-    free(defaultFwBinLocation);
 
     currentDocument.patternLengthInRows = DEFAULT_PATTERN_LENGTH;
     currentDocument.playingStepTime = DEFAULT_SONG_SPEED;
@@ -539,6 +546,7 @@ int main(int argC, char* argV[]) {
     std::thread musicPlaybackThread(musicPlaybackWorkerLoop, std::ref(endMusicThread));
 
     if(argC > 1) {
+        currentDocument.mainChannelTemplate.instruments.resize(0);
         open_song(argV[1], &currentDocument);
     }
 
@@ -703,6 +711,11 @@ int main(int argC, char* argV[]) {
         if(ImGui::BeginMenuBar()) {
             if(ImGui::BeginMenu("File")) {
                 if(ImGui::MenuItem("New Song")) {
+                    playing = false;
+                    recording = false;
+                    silenceAllChannels();
+                    load_firmware_config(defaultIniLocation);
+
                     selectedSeqRowIdx = 0;
                     selectedSeqColIdx = 0;
                     selectedPatRowIdx = 0;
@@ -710,14 +723,17 @@ int main(int argC, char* argV[]) {
                     for(auto& channel : currentDocument.channelStates) {
                         channel.patterns.clear(currentDocument.mainChannelTemplate.eventParams.size());
                     }
-                    currentDocument.mainChannelTemplate.instruments.resize(0);
                     currentDocument.songLengthInPatterns = 1;
                     currentDocument.patternLengthInRows = DEFAULT_PATTERN_LENGTH;
                     currentDocument.playingStepTime = DEFAULT_SONG_SPEED;
                 }
                 if(ImGui::MenuItem("Open Song")) {
+                    playing = false;
+                    recording = false;
+                    silenceAllChannels();
                     char* songFileToOpen = tinyfd_openFileDialog("Select song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs", 0);
                     if(songFileToOpen != NULL) {
+                        load_firmware_config(defaultIniLocation);
                         selectedSeqRowIdx = 0;
                         selectedSeqColIdx = 0;
                         selectedPatRowIdx = 0;
@@ -730,12 +746,18 @@ int main(int argC, char* argV[]) {
                     }
                 }
                 if(ImGui::MenuItem("Save Song")) {
+                    playing = false;
+                    silenceAllChannels();
                     save_song(tinyfd_saveFileDialog("Save song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs"));
                 }
                 if(ImGui::MenuItem("Export Song")) {
+                    playing = false;
+                    silenceAllChannels();
                     export_song(tinyfd_saveFileDialog("Export song binary", "", 1, exportFilterPatterns, "Binary file"));
                 }
                 if(ImGui::MenuItem("Import Instruments")) {
+                    playing = false;
+                    silenceAllChannels();
                     char* songFileToOpen = tinyfd_openFileDialog("Select song file", "", 1, songFilterPatterns, "MultiFirmwareTracker songs", 0);
                     if(songFileToOpen != NULL) {
 
@@ -754,10 +776,10 @@ int main(int argC, char* argV[]) {
                 ImGui::EndMenu();
             }
             if(ImGui::BeginMenu("Config")) {
-                if(ImGui::MenuItem("Save Firmware Config")) {
+                if(ImGui::MenuItem("Load Firmware Config")) {
                     load_firmware_config(tinyfd_openFileDialog("Select config file", "", 1, configFilterPatterns, "MultiFirmwareTracker configs", 0));
                 }
-                if(ImGui::MenuItem("Load Firmware Config")) {
+                if(ImGui::MenuItem("Save Firmware Config")) {
                     save_firmware_config(tinyfd_saveFileDialog("Save config file", "", 1, configFilterPatterns, "MultiFirmwareTracker configs"));
                 }
                 if(ImGui::MenuItem("Load Audio Firmware (TODO)")) { 
@@ -932,6 +954,8 @@ int main(int argC, char* argV[]) {
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData());
         SDL_RenderPresent(mainRenderer);
     }
+    free(defaultIniLocation);
+    free(defaultFwBinLocation);
     endMusicThread.store(true);
     if(musicPlaybackThread.joinable()) {
         musicPlaybackThread.join();

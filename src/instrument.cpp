@@ -114,6 +114,10 @@ istream& operator>>(istream& is, TemplateInstrument& ti) {
     return is;
 }
 
+void TemplateInstrument::clearConfig() {
+    envelopes.resize(0);
+    params.resize(0);
+}
 
 void Instrument::writeBinary(ostream& os) {
     for(auto& param : params) {

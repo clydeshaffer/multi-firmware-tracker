@@ -190,6 +190,13 @@ void ChannelTemplate::clearConfig() {
     for(auto& noteTickStep : noteTickSteps) {
         delete noteTickStep;
     }
+    noteHitSteps.resize(0);
+    noteTickSteps.resize(0);
+    eventParams.resize(0);
+    outputs.resize(0);
+    silenceChannelSteps.resize(0);
+    instruments.resize(0);
+    templateInstrument.clearConfig();
 }
 
 //Serializer
